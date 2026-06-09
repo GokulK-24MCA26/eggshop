@@ -10,18 +10,18 @@ use Illuminate\Support\Facades\DB;
 
 class TrayController extends Controller
 {
-    public function index(Request $request)
-    {
-        $query = Tray::query();
+   public function index(Request $request)
+{
+    $query = Tray::query();
 
-        if ($request->tcolor) {
-            $query->where('tcolor', 'like', '%' . $request->tcolor . '%');
-        }
-
-        $trays = $query->get();
-
-        return view('trays.index', compact('trays'));
+    if ($request->tray_color) {
+        $query->where('tcolor', 'like', '%' . $request->tray_color . '%');
     }
+
+    $trays = $query->get();
+
+    return view('trays.index', compact('trays'));
+}
 
     public function search(Request $request)
     {

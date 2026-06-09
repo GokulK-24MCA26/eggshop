@@ -32,21 +32,25 @@
                             <label>Tray Color</label>
 
                             <input type="text" name="tray_color" id="tray_color" class="form-control" list="tray_list"
-                                placeholder="Search Tray Color" value="{{ request('tcolor') }}">
+                                placeholder="Search Tray Color" value="{{ request('tray_color') }}">
 
                             <datalist id="tray_list">
                                 @foreach ($trays as $tray)
                                     <option value="{{ $tray->tcolor }}"></option>
                                 @endforeach
                             </datalist>
-
                         </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <button class="btn btn-primary"><i class="fas-fa filter"></i>Filter< </button>
-                            </div>
-                        </div>
+                    </div>
 
+                    <div class="col-md-3">
+                        <div class="form-group mt-4">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="fas fa-filter"></i> Filter
+                            </button>
+                        </div>
+                    </div>
+
+                </div>
             </form>
         </div>
 
