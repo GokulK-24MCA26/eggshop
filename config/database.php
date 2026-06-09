@@ -141,6 +141,12 @@ return [
     | such as Memcached. You may define your connection settings here.
     |
     */
+    // db time set
+    'options' => extension_loaded('pdo_mysql') ? array_filter([
+    PDO::ATTR_TIMEOUT => 60,
+    PDO::ATTR_PERSISTENT => false,  
+            ]) : [],
+
 
     'redis' => [
 

@@ -65,7 +65,7 @@
             <table class="table table-bordered" id="products_table">
                 <thead class="table table-info">
                     <tr>
-                        <th>ID</th>
+                        <th>S.No</th>
                         <th>Name</th>
                         <th>Size</th>
                         <th>Color</th>
@@ -81,7 +81,7 @@
                 <tbody>
                     @foreach ($products as $product)
                         <tr>
-                            <td>{{ $product->id }}</td>
+                            <td>{{ $loop->iteration }}</td>
                             <td>{{ $product->product_name }}</td>
                             <td>{{ $product->size }}</td>
                             <td>{{ $product->color }}</td>
