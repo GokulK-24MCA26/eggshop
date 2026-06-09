@@ -28,16 +28,22 @@ class CustomerController extends Controller
     }
     
 
-    public function search(Request $request){
-        if($request->phno){
-$customers=customer::where('phno','like','%'.$request->phno.'%')->get();
-        }
-        if($request->name){
-$customers=customer::where('name','like','%'.$request->name.'%')->get();
-        }
-        
-        return response()->json($customers);
+    public function search(Request $request)
+{
+    $query = Customer::query();
+
+    if ($request->phno) {
+        $query->where('phno', 'like', '%' . $request->phno . '%');
     }
+
+    if ($request->name) {
+        $query->where('name', 'like', '%' . $request->name . '%');
+    }
+
+    $customers = $query->get();
+
+    return response()->json($customers);
+}
 
     /**
      * Show the form for creating a new resource.
