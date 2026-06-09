@@ -25,82 +25,90 @@
     <div class="card">
         <div class="card-body">
             <div class="row">
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label>Tray Color</label>
+                <form action="{{ route('trays.index') }}" method="GET">
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label>Tray Color</label>
 
-                        <input type="text" name="tray_color" id="tray_color" class="form-control" list="tray_list"
-                            placeholder="Search Tray Color">
+                            <input type="text" name="tray_color" id="tray_color" class="form-control" list="tray_list"
+                                placeholder="Search Tray Color" value="{{ request('tcolor') }}">
 
-                        <datalist id="tray_list">
-                            @foreach ($trays as $tray)
-                                <option value="{{ $tray->tcolor }}"></option>
-                            @endforeach
-                        </datalist>
+                            <datalist id="tray_list">
+                                @foreach ($trays as $tray)
+                                    <option value="{{ $tray->tcolor }}"></option>
+                                @endforeach
+                            </datalist>
 
-                    </div>
-                </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <button class="btn btn-primary"><i class="fas-fa filter"></i>Filter< </button>
+                            </div>
+                        </div>
+                </form>
+
             </div>
-            <div class="row">
-                @if (auth()->user()->role == 'admin')
-                    <div class="col-md-12 d-flex justify-content-end align-items-end">
-                        <a href="{{ route('trays.create') }}" class="btn btn-primary">Add Tray</a>
-                    </div>
-                @endif
-            </div>
-
-            <hr>
-
-            <table class="table table-bordered" id="traytable">
-
-                <thead class="table-info">
-                    <tr>
-                        <th>S.No</th>
-                        <th>Tray Color</th>
-                        <th>Quantity</th>
-                        <th>Action</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-
-                    @foreach ($trays as $tray)
-                        <tr>
-                            <td>{{ $loop->iteration }}</td>
-                            <td>{{ $tray->tcolor }}</td>
-                            <td>{{ $tray->quantity }}</td>
-                            <td>
-                                @if (auth()->user()->role == 'admin')
-                                    <a href="{{ route('trays.show', $tray->id) }}">
-                                        <i class="fas fa-eye"></i>
-                                    </a>
-
-                                    <a href="{{ route('trays.edit', $tray->id) }}">
-                                        <i class="fas fa-edit"></i>
-                                    </a>
-
-                                    <form action="{{ route('trays.destroy', $tray->id) }}" method="POST" class="d-inline">
-
-                                        @csrf
-                                        @method('DELETE')
-
-                                        <button type="submit" class="btn btn-sm btn-primary"
-                                            onclick="return confirm('Delete this tray?')">
-                                            <i class="fas fa-trash"></i>
-                                        </button>
-
-                                    </form>
-                                @endif
-                            </td>
-
-                        </tr>
-                    @endforeach
-
-                </tbody>
-
-            </table>
-
         </div>
+        <div class="row">
+            @if (auth()->user()->role == 'admin')
+                <div class="col-md-12 d-flex justify-content-end align-items-end">
+                    <a href="{{ route('trays.create') }}" class="btn btn-primary">Add Tray</a>
+                </div>
+            @endif
+        </div>
+
+        <hr>
+
+        <table class="table table-bordered" id="traytable">
+
+            <thead class="table-info">
+                <tr>
+                    <th>S.No</th>
+                    <th>Tray Color</th>
+                    <th>Quantity</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+                @foreach ($trays as $tray)
+                    <tr>
+                        <td>{{ $loop->iteration }}</td>
+                        <td>{{ $tray->tcolor }}</td>
+                        <td>{{ $tray->quantity }}</td>
+                        <td>
+                            @if (auth()->user()->role == 'admin')
+                                <a href="{{ route('trays.show', $tray->id) }}">
+                                    <i class="fas fa-eye"></i>
+                                </a>
+
+                                <a href="{{ route('trays.edit', $tray->id) }}">
+                                    <i class="fas fa-edit"></i>
+                                </a>
+
+                                <form action="{{ route('trays.destroy', $tray->id) }}" method="POST" class="d-inline">
+
+                                    @csrf
+                                    @method('DELETE')
+
+                                    <button type="submit" class="btn btn-sm btn-primary"
+                                        onclick="return confirm('Delete this tray?')">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+
+                                </form>
+                            @endif
+                        </td>
+
+                    </tr>
+                @endforeach
+
+            </tbody>
+
+        </table>
+
+    </div>
     </div>
 
 @endsection

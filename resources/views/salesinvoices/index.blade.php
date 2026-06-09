@@ -88,7 +88,7 @@
             <table class="table" id="sales_table">
                 <thead class="table table-bordered table-info">
                     <tr>
-                        <th>S.no</th>
+                        <th>S.No</th>
                         <th>Invoice No</th>
                         <th>Customer Name</th>
                         <th>Phno</th>
