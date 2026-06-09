@@ -24,8 +24,9 @@
 
     <div class="card">
         <div class="card-body">
-            <div class="row">
-                <form action="{{ route('trays.index') }}" method="GET">
+            <form action="{{ route('trays.index') }}" method="GET">
+                <div class="row">
+
                     <div class="col-md-3">
                         <div class="form-group">
                             <label>Tray Color</label>
@@ -45,68 +46,69 @@
                                 <button class="btn btn-primary"><i class="fas-fa filter"></i>Filter< </button>
                             </div>
                         </div>
-                </form>
 
+            </form>
+        </div>
+
+    </div>
+    <div class="row">
+        @if (auth()->user()->role == 'admin')
+            <div class="col-md-12 d-flex justify-content-end align-items-end">
+                <a href="{{ route('trays.create') }}" class="btn btn-primary">Add Tray</a>
             </div>
-        </div>
-        <div class="row">
-            @if (auth()->user()->role == 'admin')
-                <div class="col-md-12 d-flex justify-content-end align-items-end">
-                    <a href="{{ route('trays.create') }}" class="btn btn-primary">Add Tray</a>
-                </div>
-            @endif
-        </div>
+        @endif
+    </div>
 
-        <hr>
+    <hr>
 
-        <table class="table table-bordered" id="traytable">
+    <table class="table table-bordered" id="traytable">
 
-            <thead class="table-info">
+        <thead class="table-info">
+            <tr>
+                <th>S.No</th>
+                <th>Tray Color</th>
+                <th>Quantity</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+
+        <tbody>
+
+            @foreach ($trays as $tray)
                 <tr>
-                    <th>S.No</th>
-                    <th>Tray Color</th>
-                    <th>Quantity</th>
-                    <th>Action</th>
+                    <td>{{ $loop->iteration }}</td>
+                    <td>{{ $tray->tcolor }}</td>
+                    <td>{{ $tray->quantity }}</td>
+                    <td>
+                        @if (auth()->user()->role == 'admin')
+                            <a href="{{ route('trays.show', $tray->id) }}">
+                                <i class="fas fa-eye"></i>
+                            </a>
+
+                            <a href="{{ route('trays.edit', $tray->id) }}">
+                                <i class="fas fa-edit"></i>
+                            </a>
+
+                            <form action="{{ route('trays.destroy', $tray->id) }}" method="POST" class="d-inline">
+
+                                @csrf
+                                @method('DELETE')
+
+                                <button type="submit" class="btn btn-sm btn-primary"
+                                    onclick="return confirm('Delete this tray?')">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+
+                            </form>
+                        @endif
+                    </td>
+
                 </tr>
-            </thead>
+            @endforeach
 
-            <tbody>
+        </tbody>
 
-                @foreach ($trays as $tray)
-                    <tr>
-                        <td>{{ $loop->iteration }}</td>
-                        <td>{{ $tray->tcolor }}</td>
-                        <td>{{ $tray->quantity }}</td>
-                        <td>
-                            @if (auth()->user()->role == 'admin')
-                                <a href="{{ route('trays.show', $tray->id) }}">
-                                    <i class="fas fa-eye"></i>
-                                </a>
-
-                                <a href="{{ route('trays.edit', $tray->id) }}">
-                                    <i class="fas fa-edit"></i>
-                                </a>
-
-                                <form action="{{ route('trays.destroy', $tray->id) }}" method="POST" class="d-inline">
-
-                                    @csrf
-                                    @method('DELETE')
-
-                                    <button type="submit" class="btn btn-sm btn-primary"
-                                        onclick="return confirm('Delete this tray?')">
-                                        <i class="fas fa-trash"></i>
-                                    </button>
-
-                                </form>
-                            @endif
-                        </td>
-
-                    </tr>
-                @endforeach
-
-            </tbody>
-
-        </table>
+    </table>
 
     </div>
     </div>
