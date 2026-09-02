@@ -331,9 +331,10 @@
             @endif
 
             <li class="nav-item">
-                <a href="{{ route('logout') }}">
+                <a href="#" onclick="event.preventDefault(); document.getElementById('logout-form').submit();">
                     <i data-feather="log-out"></i><span class="link-title">Logout</span>
                 </a>
+                <form id="logout-form" action="{{ route('logout.post') }}" method="POST" style="display:none;">@csrf</form>
             </li>
         </ul>
     </div>

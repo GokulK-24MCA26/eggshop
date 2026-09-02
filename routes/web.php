@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Auth;
+use App\Http\Controllers\PaymentController;
 
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\SupplierController;
@@ -64,8 +65,9 @@ Route::middleware(['auth'])->group(function () {
 
     Route::resource('salesinvoices', SalesInvoiceController::class);
 
-    // Logout
-    Route::get('logout', [LoginController::class, 'logout']);
+    // Logout - FIX 6: POST with CSRF (keep GET for BC but deprecate)
+    Route::post('logout', [LoginController::class, 'logout'])->name('logout.post');
+    Route::get('logout', [LoginController::class, 'logout'])->middleware('throttle:10,1');
         
 });
 
@@ -138,5 +140,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
 
 
+
+Route::get('/payment', [PaymentController::class, 'index']);
+Route::post('/payment', [PaymentController::class, 'store']);
 // Auth routes
 Auth::routes();

@@ -10,7 +10,7 @@ class UserController extends Controller
 {
     public function index()
     {
-        $users = User::latest()->get();
+        $users = User::latest()->paginate(20);
         return view('users.index', compact('users'));
     }
 
@@ -22,10 +22,10 @@ class UserController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            'name'     => 'required',
+            'name'     => 'required|string|max:255',
             'email'    => 'required|email|unique:users',
-            'role'     => 'required',
-            'password' => 'required|min:6',
+            'role'     => 'required|in:admin,employee',
+            'password' => 'required|min:8',
         ]);
 
         User::create([
@@ -46,7 +46,12 @@ class UserController extends Controller
 
     public function update(Request $request, User $user)
     {
-        $user->update($request->only('name','email','role'));
+        $validated = $request->validate([
+            'name'  => 'required|string|max:255',
+            'email' => 'required|email|unique:users,email,'.$user->id,
+            'role'  => 'required|in:admin,employee',
+        ]);
+        $user->update($validated);
 
         return redirect()->route('users.index')
             ->with('success', 'User Updated Successfully');
@@ -54,6 +59,12 @@ class UserController extends Controller
 
     public function destroy(User $user)
     {
+        if (auth()->id() === $user->id) {
+            return back()->with('error','Cannot delete your own account');
+        }
+        if (User::where('role','admin')->count() <= 1 && $user->role === 'admin') {
+            return back()->with('error','Cannot delete last admin');
+        }
         $user->delete();
 
         return redirect()->route('users.index')

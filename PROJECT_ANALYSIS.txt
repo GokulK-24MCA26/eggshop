@@ -1,0 +1,120 @@
+================================================================================
+ EGGSHOP ERP - PROJECT ANALYSIS (Laravel 12)
+ Date: 02-09-2026 | Host: eggshop.infinityfreeapp.com (InfinityFree)
+================================================================================
+1. OVERVIEW
+--------------------------------------------------------------------------------
+ Purpose: Egg distribution ERP for purchase/sales, inventory, trays, expenses.
+ Stack: Laravel 12.53 (PHP 8.3), MySQL (sql100.infinityfree.com), Blade,
+        Vite (app.js/app.scss), AdminLTE 3.15, Razorpay 2.9, QRCode 4.2
+ Roles: admin, employee | Auth: Laravel UI | Middleware: AdminMiddleware
+ Hosting: htdocs/ is Laravel root, public/ is web root via htdocs/.htaccess
+
+2. MODULES (routes/web.php)
+--------------------------------------------------------------------------------
+ - Auth: login/logout (logout.post POST), dashboard role redirect /
+ - Admin dashboard /admin/dashboard, Employee /employee/dashboard
+ - Customers (resource + search) | Suppliers (resource + search)
+ - Products (resource) | Trays (resource + tray-return form/store)
+ - Sales Invoices (resource + cussearch/salescussearch/generateUpi/bill)
+ - Purchase Invoices (resource + supsearch/get-price/bill)
+ - SalesClts/PurchaseCon (invoice format controls), Expenses, Users, Payment
+ - Reports (prefix reports/): stock, product, tray, sales, purchases, profitloss
+
+3. DATABASE TABLES (20 migrations)
+--------------------------------------------------------------------------------
+ users(id,name,email,password,role,deleted_at) - SoftDeletes
+ customers, suppliers, products(id,product_name,size,color,quantity,totaleggs,deleted_at)
+ trays(id,tcolor,quantity,deleted_at), tray_transactions(id,tray_id,customer_id,
+   supplier_id,type ENUM('in','out','return','damage','lost'),quantity,reference_id)
+ sales_invoices, sales_invoice_items, purchase_invoices, purchase_invoices_items,
+ expenses, salesclts, purchasecons, sessions, cache, jobs, activity_logs, etc.
+
+4. KEY FORMULAS (ReportController.php, HomeController.php, Sales/PurchaseController)
+--------------------------------------------------------------------------------
+ A) Stock Logic - SINGLE SOURCE OF TRUTH = quantity column
+    closing_stock = p.quantity                          // ReportController:25,48
+    stock_in  = SUM(purchase_invoices_items.quantity WHERE product_id=p.id)
+    stock_out = SUM(sales_invoice_items.quantity WHERE product_id=p.id)
+    opening_stock = closing_stock - stock_in + stock_out // ReportController:26,49
+
+ B) Tray Logic - trays.quantity is truth, transactions = history only
+    closing_tray = t.quantity                           // ReportController:35,70
+    tray_in  = SUM(tray_transactions.quantity WHERE type IN('in','return'))
+    tray_out = SUM(quantity WHERE type='out')           // ReportController:33-34,68-69
+    available (sales create) = Tray::where(quantity>0)->each(available=quantity)
+                                                        // SalesInvoiceController:84-85
+
+ C) Eggs & Trays
+    eggs = trayQty * 30 + extraEggs                     // SalesInvoiceController:150,368
+    extraEggs = eggs_loose (0-29) validated             // line 365-366
+    perEggPrice = price / 30                            // Purchase: per_egg_price, Sales: salePerEgg
+
+ D) Invoice Totals (SERVER recompute, never trust client)
+    Purchase: computedTotal = trayQty*purchase_price + trayQtyUsed*10
+                                                        // PurchaseController:119,261 (tray_purchase_deposit 10)
+    Sales: computedTotalPrice = trayQty*sale_price + loosePrice + trayQty*20
+           loosePrice = extraEggs * (sale_price/30)     // SalesController:157-158
+           tray deposit = config shop.tray_deposit 20
+
+ E) Profit
+    Dashboard/Home: totalProfit = totalSales - totalPurchase - totalExpenses
+                  totalSales = SUM(sales_invoices.total_price) // HomeController:26
+                  totalPurchase = SUM(purchase_invoices.total_price) // 28
+                  totalExpenses = SUM(expenses.amount)   // 30
+    Monthly P/L: profit[month] = sales[month]-purchase[month]-expenses[month]
+                                                        // ReportController:254
+    Per Invoice: productProfit = (salePerEgg-purchasePerEgg)*eggs
+                 trayProfit = depositTrayQty * 20       // SalesController:199-205
+                 totalProfit = productProfit + trayProfit
+
+ F) Invoice Number (atomic)
+    inv_number = prefix/year/suffix/number
+    number = lastInvoice inv_number trailing digits +1, padded 3 digits
+    Use lockForUpdate() to prevent collision // Sales:96-107, Purchase:82-92
+
+ G) UPI & Search Filters
+    upi = "upi://pay?pa="+UPI_ID+"&pn=EggShop&am="+amount+"&cu=INR" // Sales:70
+    Report date_filter: today/yesterday/this_week/last_week/this_month/
+      last_month/this_year/last_year via Carbon // ReportController:101-144
+
+5. WHAT IS INSIDE (File Tree)
+--------------------------------------------------------------------------------
+ app/Models: User, Customer, supplier, products, Tray, TrayTransaction,
+             SalesInvoice, SalesInvoiceItem, PurchaseInvoice, etc.
+ app/Http/Controllers: Customer/Supplier/Products/Tray/SalesInvoice/
+   PurchaseInvoice/Report/Home/User/Expense/Payment + Auth
+ resources/views: layouts/sidebar/master, home, salesinvoices/*,
+   purchaseInvoices/*, reports/*, trays/*, etc.
+ public/: index.php (lines 14-18 vendor/bootstrap), .htaccess (740B), build/
+ vendor/ (13784 files), bootstrap/cache/, storage/framework/
+ config/shop.php (UPI, tray_deposit), .env (DB sql100...), vite.config.js
+
+6. PROBLEMS SOLVED (report.txt 7 issues)
+--------------------------------------------------------------------------------
+ #1 Report double count: closing_tray was quantity+transactions -> now t.quantity only
+ #2 Purchase ENUM bug: type 'return' for supplier -> fixed to 'in' + migration
+    ALTER TABLE tray_transactions MODIFY type ENUM('in','out','return','damage','lost')
+    + UPDATE supplier_id IS NOT NULL SET type='in'
+ #3 Sales create inflated available: quantity+return-out -> now available=quantity
+ #4 Dropdown blank available: added ->each(fn($t)=>available=quantity)
+ #5 Race condition storeReturn: added lockForUpdate()+increment() vs quantity+=save
+ #6 Raw strings: added TrayTransaction::TYPE_IN/OUT/RETURN constants + booted() validation
+ #7 No lock on sale deduction: added where(quantity>0)->lockForUpdate()+remaining check throw
+ #8 Hosting 403: added htdocs/.htaccess RewriteRule ^(.*)$ public/$1 [L]
+ #9 DB access denied: fixed DB_DATABASE to if0_40635614_eggshop
+ #10 Missing deleted_at: added via phpMyAdmin ALTER + activity_logs table
+ #11 Route cache stale logout.post: cleared via route:clear/config:clear/view:clear
+
+7. SECURITY & CONCURRENCY FIXES
+--------------------------------------------------------------------------------
+ - DB::transaction + lockForUpdate + increment/decrement atomic
+ - Server-side recompute eggs/total/profit (prevent client tamper)
+ - SoftDeletes on 8 tables + ActivityLog audit (created/updated/deleted)
+ - Invoice date immutable after creation (admin 7-day window only)
+ - CSRF on logout POST (logout.post), throttle on GET logout
+ - Validation: date before_or_equal:today, numeric min, exists checks
+
+================================================================================
+ END - Total lines <200. Source files referenced with :line numbers.
+================================================================================

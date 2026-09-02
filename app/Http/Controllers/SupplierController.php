@@ -23,22 +23,24 @@ class SupplierController extends Controller
             $query->where('status',$request->status);
         }
 
-        $suppliers=$query->orderBy('id','desc')->get();
-        // $suppliers=Supplier::paginate(10);   //select * from suppliers 
+        $suppliers=$query->orderBy('id','desc')->paginate(20);
         return view('suppliers.index',compact('suppliers'));
 
     }
 
     public function search(Request $request){
+        $request->validate(['name'=>'nullable|string|max:255','phno'=>'nullable|string|max:15','status'=>'nullable|in:active,inactive']);
+        $query = supplier::query();
         if($request->name){
-            $suppliers=supplier::where('name','like','%'.$request->name.'%')->get();
+            $query->where('name','like','%'.$request->name.'%');
         }
         if($request->phno){
-            $suppliers=supplier::where('phno','like','%'.$request->phno.'%')->get();
+            $query->where('phno','like','%'.$request->phno.'%');
         }
         if($request->status){
-            $supplier=supplier::where('status',$request->status)->get();
+            $query->where('status',$request->status);
         }
+        $suppliers = $query->limit(20)->get(['id','name','phno','status','company_name']);
         return response()->json($suppliers);
     }
 
@@ -105,9 +107,12 @@ class SupplierController extends Controller
      */
     public function destroy(supplier $supplier)
     {
+        if (\App\Models\PurchaseInvoice::where('phno', $supplier->phno)->exists()) {
+            return back()->with('error','Cannot delete supplier with invoices. Deactivate instead.');
+        }
         $name=$supplier->name;
         $supplier->delete();
-        return redirect('suppliers.index')->with('success',"$name deleted succesfully");
+        return redirect()->route('suppliers.index')->with('success',"$name deleted succesfully");
 
     }
 }

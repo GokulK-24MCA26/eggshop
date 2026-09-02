@@ -12,15 +12,15 @@ class TrayController extends Controller
 {
    public function index(Request $request)
 {
-    $query = Tray::query();
+     $query = Tray::query();
 
-    if ($request->tray_color) {
-        $query->where('tcolor', 'like', '%' . $request->tray_color . '%');
-    }
+     if ($request->tray_color) {
+         $query->where('tcolor', 'like', '%' . $request->tray_color . '%');
+     }
 
-    $trays = $query->get();
+     $trays = $query->paginate(20);
 
-    return view('trays.index', compact('trays'));
+     return view('trays.index', compact('trays'));
 }
 
     public function search(Request $request)
@@ -40,32 +40,36 @@ class TrayController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'tcolor'   => 'required|max:255',
-            'quantity' => 'required|integer|min:1',
+            'tcolor'   => 'required|string|max:255',
+            'quantity' => 'required|integer|min:1|max:10000',
             'type'     => 'required|in:return,damage',
         ]);
+        $validated['tcolor'] = strtolower(trim($validated['tcolor']));
 
-        $tray = Tray::firstOrCreate(
-            ['tcolor' => $validated['tcolor']],
-            ['quantity' => 0]
-        );
-
-        if ($validated['type'] === TrayTransaction::TYPE_RETURN) {
-            $tray->increment('quantity', $validated['quantity']);
-        } else {
-            if ($tray->quantity < $validated['quantity']) {
-                return back()->withErrors(['quantity' => 'Not enough stock to mark as damage.'])->withInput();
+        return DB::transaction(function () use ($validated) {
+            $tray = Tray::whereRaw('LOWER(tcolor)=?', [$validated['tcolor']])->lockForUpdate()->first();
+            if (!$tray) {
+                $tray = Tray::create(['tcolor' => $validated['tcolor'], 'quantity' => 0]);
+                $tray = Tray::where('id', $tray->id)->lockForUpdate()->first();
             }
-            $tray->decrement('quantity', $validated['quantity']);
-        }
 
-        TrayTransaction::create([
-            'tray_id'  => $tray->id,
-            'type'     => $validated['type'],
-            'quantity' => $validated['quantity'],
-        ]);
+            if ($validated['type'] === TrayTransaction::TYPE_RETURN) {
+                $tray->increment('quantity', $validated['quantity']);
+            } else {
+                if ($tray->quantity < $validated['quantity']) {
+                    throw new \Illuminate\Validation\ValidationException(validator([],[]), back()->withErrors(['quantity' => 'Not enough stock to mark as damage.'])->withInput());
+                }
+                $tray->decrement('quantity', $validated['quantity']);
+            }
 
-        return redirect()->route('trays.index')->with('success', 'Tray saved successfully');
+            TrayTransaction::create([
+                'tray_id'  => $tray->id,
+                'type'     => $validated['type'],
+                'quantity' => $validated['quantity'],
+            ]);
+
+            return redirect()->route('trays.index')->with('success', 'Tray saved successfully');
+        });
     }
 
     public function show(Tray $tray)
@@ -82,49 +86,56 @@ class TrayController extends Controller
     public function update(Request $request, $id)
     {
         $validated = $request->validate([
-            'tcolor'   => 'required|max:255',
-            'quantity' => 'required|integer|min:0',
+            'tcolor'   => 'required|string|max:255',
+            'quantity' => 'required|integer|min:0|max:100000',
         ]);
+        $validated['tcolor'] = strtolower(trim($validated['tcolor']));
 
-        $tray    = Tray::findOrFail($id);
-        $oldQty  = $tray->quantity;
-        $newQty  = $validated['quantity'];
-        $diff    = $newQty - $oldQty;
+        return DB::transaction(function () use ($request, $validated, $id) {
+            $tray    = Tray::where('id',$id)->lockForUpdate()->firstOrFail();
+            $oldQty  = $tray->quantity;
+            $newQty  = $validated['quantity'];
+            $diff    = $newQty - $oldQty;
 
-        $tray->update([
-            'tcolor'   => $validated['tcolor'],
-            'quantity' => $newQty,
-        ]);
-
-        if ($diff !== 0) {
-            TrayTransaction::create([
-                'tray_id'  => $tray->id,
-                'type'     => $diff > 0 ? TrayTransaction::TYPE_IN : TrayTransaction::TYPE_DAMAGE,
-                'quantity' => abs($diff),
+            $tray->update([
+                'tcolor'   => $validated['tcolor'],
+                'quantity' => $newQty,
             ]);
-        }
 
-        return redirect()->route('trays.index')->with('success', 'Tray updated successfully');
+            if ($diff !== 0) {
+                TrayTransaction::create([
+                    'tray_id'  => $tray->id,
+                    'type'     => $diff > 0 ? TrayTransaction::TYPE_IN : TrayTransaction::TYPE_DAMAGE,
+                    'quantity' => abs($diff),
+                ]);
+            }
+
+            return redirect()->route('trays.index')->with('success', 'Tray updated successfully');
+        });
     }
 
     public function destroy($id)
     {
         $tray = Tray::findOrFail($id);
-        TrayTransaction::where('tray_id', $tray->id)->delete();
+        if (TrayTransaction::where('tray_id', $tray->id)->exists()) {
+            return back()->with('error','Cannot delete tray with transaction history. Set quantity to 0 instead.');
+        }
         $tray->delete();
 
         return redirect()->route('trays.index')->with('success', 'Tray deleted successfully');
     }
 
-    public function returnForm()
+     public function returnForm()
     {
         $customers     = Customer::all();
         $trays         = Tray::where('quantity', '>', 0)->get();
+        // FIX #4: show owed per color aggregated
         $customer_list = TrayTransaction::with('customer', 'tray')
-            ->selectRaw('customer_id, tray_id, SUM(quantity) as total_quantity')
-            ->where('type', 'out')
+            ->selectRaw('customer_id, trays.tcolor as tcolor, SUM(tray_transactions.quantity) as total_quantity')
+            ->join('trays','trays.id','=','tray_transactions.tray_id')
+            ->where('tray_transactions.type', TrayTransaction::TYPE_OUT)
             ->whereNotNull('customer_id')
-            ->groupBy('customer_id', 'tray_id')
+            ->groupBy('customer_id', 'trays.tcolor')
             ->get();
 
         return view('trays.return', compact('customers', 'trays', 'customer_list'));
@@ -139,22 +150,24 @@ class TrayController extends Controller
             ]);
 
             $tray   = Tray::findOrFail($request->tray_id);
-            $refund = $request->quantity * 20;
+            $refund = $request->quantity * config('shop.tray_deposit', 20);
 
+            // FIX #4: balance per COLOR not per tray_id (sale distributes across multiple ids same color)
+            $trayIdsSameColor = Tray::where('tcolor', $tray->tcolor)->pluck('id');
             $out = TrayTransaction::where('customer_id', $request->customer_id)
-                ->where('tray_id', $request->tray_id)
-                ->where('type', 'out')
+                ->whereIn('tray_id', $trayIdsSameColor)
+                ->where('type', TrayTransaction::TYPE_OUT)
                 ->sum('quantity');
 
             $returned = TrayTransaction::where('customer_id', $request->customer_id)
-                ->where('tray_id', $request->tray_id)
-                ->where('type', 'return')
+                ->whereIn('tray_id', $trayIdsSameColor)
+                ->where('type', TrayTransaction::TYPE_RETURN)
                 ->sum('quantity');
 
             $balance = $out - $returned;
 
             if ($request->quantity > $balance) {
-                return back()->withErrors(['quantity' => "Return exceeds balance. Customer owes {$balance} {$tray->tcolor} trays."]);
+                return back()->withErrors(['quantity' => "Return exceeds balance. Customer owes {$balance} {$tray->tcolor} trays (color total)."]);
             }
 
             $customer = Customer::findOrFail($request->customer_id);

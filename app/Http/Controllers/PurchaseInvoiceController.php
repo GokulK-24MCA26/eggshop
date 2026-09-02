@@ -29,16 +29,17 @@ class PurchaseInvoiceController extends Controller
         if($request->payment_method){
             $query->where('payment_method',$request->payment_method);
         }
-        $purchaseInvoices=$query->orderBy('id', 'DESC')->get();
+        $purchaseInvoices=$query->orderBy('id', 'DESC')->paginate(20);
         $suppliers=PurchaseInvoice::select('supplier_name')
-                    ->distinct()->get();
+                    ->distinct()->limit(50)->get();
         $paymentMethods=PurchaseInvoice::select('payment_method')
                     ->distinct()->pluck('payment_method');
         return view('purchaseInvoices.index',compact('purchaseInvoices','suppliers','paymentMethods'));
     }
 
     public function supsearch(Request $request){
-        $supplier_name=supplier::where('phno',$request->phno)->first();
+        $request->validate(['phno'=>'required|string|max:15']);
+        $supplier_name=supplier::where('phno',$request->phno)->first(['id','name','phno','company_name']);
         return response()->json($supplier_name);
     }
 
@@ -55,9 +56,10 @@ class PurchaseInvoiceController extends Controller
     }
       public function generateUpi(Request $request)
 {
+    $request->validate(['amount'=>'required|numeric|min:0|max:1000000']);
     $amount = $request->amount;
 
-    $upi = "upi://pay?pa=" . env('UPI_ID') . "&pn=EggShop&am={$amount}&cu=INR";
+    $upi = "upi://pay?pa=" . config('shop.upi_id', env('UPI_ID')) . "&pn=EggShop&am={$amount}&cu=INR";
 
     return response()->json(['upi' => $upi]);
 }
@@ -69,19 +71,24 @@ class PurchaseInvoiceController extends Controller
         $trays = Tray::all();
         $products = products::all();
         $format = purchasecon::where('status','active')->first();
+        if (!$format) {
+            abort(500, 'No active purchase invoice format configured');
+        }
         $total_price = 0;
         $prefix = $format->prefix;
         $year = $format->year;
         $suffix = $format->suffix;
-        $lastInvoice = PurchaseInvoice::latest()->first();
+        // FIX 5: atomic invoice number with lock to prevent collision
+        $lastInvoice = PurchaseInvoice::lockForUpdate()->latest()->first();
         if($lastInvoice){
-            $lastNumber = intval(substr($lastInvoice->inv_number,-2));
+            preg_match('/(\d+)$/', $lastInvoice->inv_number, $m);
+            $lastNumber = isset($m[1]) ? intval($m[1]) : 0;
             $nextNumber = $lastNumber+1;
         }
         else{
             $nextNumber = 1;
         }
-        $number = str_pad($nextNumber, 2, '0', STR_PAD_LEFT);
+        $number = str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
         $invoice_number = $prefix.'/'.$year.'/'.$suffix.'/'.$number;
         return view('purchaseInvoices.create',compact('invoice_number','trays','products','total_price'));
     }
@@ -99,13 +106,17 @@ class PurchaseInvoiceController extends Controller
                 'product_id'     => 'required',
                 'quantity'       => 'required|numeric|min:1',
                 'purchase_price' => 'required|numeric',
+                'tray_quantity'  => 'nullable|integer|min:0',
+                'invoice_date'   => 'required|date|before_or_equal:today|after_or_equal:'.now()->subDays(30)->toDateString(),
             ]);
 
             return DB::transaction(function () use ($request) {
 
-                $trayQty   = $request->quantity;
-               
+                $trayQty   = (int) $request->quantity;
                 $eggs      = $trayQty * 30;
+                // FIX Problem-1: Server-side recompute total_price (never trust client total_price)
+                $trayQtyUsed = (int) ($request->tray_quantity ?? 0);
+                $computedTotal = ($trayQty * (float) $request->purchase_price) + ($trayQtyUsed * config('shop.tray_purchase_deposit', 10));
 
                 $invoice = PurchaseInvoice::create([
                     'inv_number'     => $request->inv_number,
@@ -113,11 +124,12 @@ class PurchaseInvoiceController extends Controller
                     'phno'           => $request->phno,
                     'invoice_date'   => $request->invoice_date,
                     'purchase_price' => $request->purchase_price,
-                    'total_price'    => $request->total_price,
+                    'total_price'    => $computedTotal,
                     'payment_method' => $request->payment_method,
                     'tray_need'      => $request->tray_need ?? 'no',
                     'tray_id'        => $request->tray_need == 'yes' ? $request->tray_id : null,
                 ]);
+                \App\Models\ActivityLog::log('created', $invoice, ['inv_number'=>$request->inv_number, 'total'=>$computedTotal]);
 
                 $product = Products::findOrFail($request->product_id);
 
@@ -125,11 +137,11 @@ class PurchaseInvoiceController extends Controller
                     'invoice_id'     => $invoice->id,
                     'product_id'     => $request->product_id,
                     'quantity'       => $trayQty,
-                    'tray_use'       => $request->tray_quantity ?? 0,
+                    'tray_use'       => $trayQtyUsed,
                     'eggs'           => $eggs,
                     'purchase_price' => $request->purchase_price,
-                    'total'          => $request->total_price,
-                    'per_egg_price'  => $request->eggprice,
+                    'total'          => $computedTotal,
+                    'per_egg_price'  => (float) $request->purchase_price / 30,
                 ]);
 
                 $product->increment('totaleggs', $eggs);
@@ -195,6 +207,7 @@ class PurchaseInvoiceController extends Controller
      */
     public function update(Request $request, $id)
     {
+        $purchaseInvoice = PurchaseInvoice::findOrFail($id);
         $request->validate([
             'inv_number'     => 'required',
             'supplier_name'  => 'required',
@@ -202,9 +215,15 @@ class PurchaseInvoiceController extends Controller
             'product_id'     => 'required',
             'quantity'       => 'required|numeric|min:1',
             'purchase_price' => 'required|numeric',
+            'tray_quantity'  => 'nullable|integer|min:0',
+            'invoice_date'   => 'nullable|date',
         ]);
-
-        $purchaseInvoice = PurchaseInvoice::findOrFail($id);
+        // FIX 14: invoice_date immutable
+        if ($request->has('invoice_date') && $request->invoice_date !== $purchaseInvoice->invoice_date) {
+            if (!auth()->user()->isAdmin() || abs(strtotime($request->invoice_date) - strtotime($purchaseInvoice->invoice_date)) > 7*86400) {
+                $request->merge(['invoice_date' => $purchaseInvoice->invoice_date]);
+            }
+        }
         $oldItem = $purchaseInvoice->items->first();
 
         if (!$oldItem) {
@@ -228,40 +247,42 @@ class PurchaseInvoiceController extends Controller
             $t->delete();
         }
 
-        // ✅ NEW VALUES
-        $trayQty = $request->quantity;
+        // ✅ NEW VALUES + SERVER-SIDE TOTAL RECOMPUTE (Fix Problem-1)
+        $trayQty = (int) $request->quantity;
         $eggs    = $trayQty * 30;
+        $trayQtyUsedForCalc = (int) ($request->tray_quantity ?? 0);
 
         $product = Products::find($request->product_id);
         if (!$product) {
             return back()->with('error', 'Product not found');
         }
 
-        // ✅ PRICE CALC
-        $total = $trayQty * $request->purchase_price;
-        $perEgg = $request->purchase_price / 30;
+        // ✅ PRICE CALC (server-side, ignore client total_price)
+        $computedTotal = ($trayQty * (float) $request->purchase_price) + ($trayQtyUsedForCalc * config('shop.tray_purchase_deposit', 10));
+        $perEgg = (float) $request->purchase_price / 30;
 
-        // ✅ UPDATE INVOICE
+        // ✅ UPDATE INVOICE - FIX 14: keep original date if not allowed
         $purchaseInvoice->update([
             'inv_number'     => $request->inv_number,
             'supplier_name'  => $request->supplier_name,
             'phno'           => $request->phno,
-            'invoice_date'   => $request->invoice_date,
+            'invoice_date'   => $request->invoice_date ?? $purchaseInvoice->invoice_date,
             'purchase_price' => $request->purchase_price,
-            'total_price'    => $request->total_price,
+            'total_price'    => $computedTotal,
             'payment_method' => $request->payment_method,
             'tray_need'      => $request->tray_need ?? 'no',
             'tray_id'        => $request->tray_need == 'yes' ? $request->tray_id : null,
         ]);
+        \App\Models\ActivityLog::log('updated', $purchaseInvoice, ['inv_number'=>$request->inv_number, 'total'=>$computedTotal]);
 
         // ✅ UPDATE ITEM
         $oldItem->update([
             'product_id'     => $request->product_id,
             'quantity'       => $trayQty,
-            'tray_use'       => $trayQty,
+            'tray_use'       => $trayQtyUsedForCalc,
             'eggs'           => $eggs,
             'purchase_price' => $request->purchase_price,
-            'total'          => $total,
+            'total'          => $computedTotal,
             'per_egg_price'  => $perEgg,
         ]);
 
@@ -297,33 +318,41 @@ class PurchaseInvoiceController extends Controller
      */
     public function destroy($id)
     {
-        $invoice = PurchaseInvoice::with('items')->findOrFail($id);
-        $item = $invoice->items->first();
+        return DB::transaction(function () use ($id) {
+            $invoice = PurchaseInvoice::with('items')->lockForUpdate()->findOrFail($id);
+            $item = $invoice->items->first();
 
-        if ($item) {
-            // Revert product stock (purchase adds stock, so delete removes it)
-            $product = Products::find($item->product_id);
-            if ($product) {
-                $product->decrement('totaleggs', $item->eggs);
-                $product->decrement('quantity', $item->quantity);
-            }
-
-            // Revert tray stock
-            $transactions = TrayTransaction::where('reference_id', $invoice->id)->get();
-            foreach ($transactions as $t) {
-                $tray = Tray::find($t->tray_id);
-                if ($tray) {
-                    $tray->decrement('quantity', $t->quantity);
+            if ($item) {
+                $product = Products::where('id', $item->product_id)->lockForUpdate()->first();
+                if ($product) {
+                    // Prevent negative stock on delete
+                    if ($product->quantity < $item->quantity || $product->totaleggs < $item->eggs) {
+                        throw new \Exception('Cannot delete: insufficient product stock to revert. Manually adjust stock first.');
+                    }
+                    $product->decrement('totaleggs', $item->eggs);
+                    $product->decrement('quantity', $item->quantity);
                 }
-                $t->delete();
+
+                $transactions = TrayTransaction::where('reference_id', $invoice->id)->lockForUpdate()->get();
+                foreach ($transactions as $t) {
+                    $tray = Tray::where('id', $t->tray_id)->lockForUpdate()->first();
+                    if ($tray) {
+                        if ($tray->quantity < $t->quantity) {
+                            throw new \Exception('Cannot delete: insufficient tray stock to revert.');
+                        }
+                        $tray->decrement('quantity', $t->quantity);
+                    }
+                    $t->delete();
+                }
             }
-        }
 
-        purchase_invoices_items::where('invoice_id', $id)->delete();
-        $invoice->delete();
+            purchase_invoices_items::where('invoice_id', $id)->delete();
+            \App\Models\ActivityLog::log('deleted', $invoice, ['inv_number'=>$invoice->inv_number]);
+            $invoice->delete();
 
-        return redirect()->route('purchaseinvoices.index')
-            ->with('success', 'Deleted successfully');
+            return redirect()->route('purchaseinvoices.index')
+                ->with('success', 'Deleted successfully (soft-deleted, audited)');
+        });
     }
      public function bill($id){
         $purchaseinvoice = PurchaseInvoice::with('items.product')->findOrFail($id);

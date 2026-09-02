@@ -9,7 +9,7 @@ class ExpenseController extends Controller
 {
     public function index()
     {
-        $expenses = Expense::latest()->get();
+        $expenses = Expense::latest()->paginate(20);
         return view('expenses.index', compact('expenses'));
     }
 
@@ -20,13 +20,15 @@ class ExpenseController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
-            'expense_date' => 'required',
-            'expense_type' => 'required',
-            'amount' => 'required|numeric'
+        $validated = $request->validate([
+            'expense_date' => 'required|date',
+            'expense_type' => 'required|string|max:255',
+            'description'  => 'nullable|string|max:1000',
+            'amount' => 'required|numeric|min:0.01|max:9999999'
         ]);
 
-        Expense::create($request->all());
+        $exp = Expense::create($validated);
+        \App\Models\ActivityLog::log('created', $exp, $validated);
 
         return redirect()->route('expenses.index')
             ->with('success', 'Expense Added Successfully');
@@ -40,13 +42,15 @@ class ExpenseController extends Controller
 
     public function update(Request $request, Expense $expense)
     {
-        $request->validate([
-            'expense_date' => 'required',
-            'expense_type' => 'required',
-            'amount' => 'required|numeric'
+        $validated = $request->validate([
+            'expense_date' => 'required|date',
+            'expense_type' => 'required|string|max:255',
+            'description'  => 'nullable|string|max:1000',
+            'amount' => 'required|numeric|min:0.01|max:9999999'
         ]);
 
-        $expense->update($request->all());
+        $expense->update($validated);
+        \App\Models\ActivityLog::log('updated', $expense, $validated);
 
         return redirect()->route('expenses.index')
             ->with('success', 'Expense Updated Successfully');
@@ -54,9 +58,10 @@ class ExpenseController extends Controller
 
     public function destroy(Expense $expense)
     {
+        \App\Models\ActivityLog::log('deleted', $expense, ['amount'=>$expense->amount]);
         $expense->delete();
 
         return redirect()->route('expenses.index')
-            ->with('success', 'Expense Deleted Successfully');
+            ->with('success', 'Expense Deleted Successfully (soft-deleted, audited)');
     }
 }

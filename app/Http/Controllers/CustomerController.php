@@ -12,7 +12,7 @@ class CustomerController extends Controller
      */
     public function index(Request $request)
     {
-       $query=customer::query();
+       $query=Customer::query();
        if($request->name){
         $query->where('name','like','%'.$request->name.'%');
        }
@@ -22,7 +22,7 @@ class CustomerController extends Controller
        if($request->status){
         $query->where('status',$request->status);
        }
-       $customers=$query->orderBy('id','desc')->get();
+       $customers=$query->orderBy('id','desc')->paginate(20);
         return view('customers.index',compact('customers'));
         
     }
@@ -30,6 +30,7 @@ class CustomerController extends Controller
 
     public function search(Request $request)
 {
+    $request->validate(['phno'=>'nullable|string|max:15','name'=>'nullable|string|max:255']);
     $query = Customer::query();
 
     if ($request->phno) {
@@ -40,7 +41,7 @@ class CustomerController extends Controller
         $query->where('name', 'like', '%' . $request->name . '%');
     }
 
-    $customers = $query->get();
+    $customers = $query->limit(20)->get(['id','name','phno','status']);
 
     return response()->json($customers);
 }
@@ -58,13 +59,19 @@ class CustomerController extends Controller
      */
     public function store(Request $request)
     {
-        Customer::create([
-            'name'=> $request->cname,
-            'phno'=>$request->phno,
-            'addr'=>$request->addr,
-            'status'=>$request->status,
+        $validated = $request->validate([
+            'cname'  => 'required|string|max:255',
+            'phno'   => 'required|string|max:15|unique:customers,phno',
+            'addr'   => 'nullable|string|max:500',
+            'status' => 'required|in:active,inactive',
         ]);
-        return redirect()->route('customers.index');
+        Customer::create([
+            'name'=> $validated['cname'],
+            'phno'=>$validated['phno'],
+            'addr'=>$validated['addr'] ?? null,
+            'status'=>$validated['status'],
+        ]);
+        return redirect()->route('customers.index')->with('success','Customer created successfully');
     }
 
     /**
@@ -88,13 +95,19 @@ class CustomerController extends Controller
      */
     public function update(Request $request, Customer $customer)
     {
+        $validated = $request->validate([
+            'cname'  => 'required|string|max:255',
+            'phno'   => 'required|string|max:15|unique:customers,phno,'.$customer->id,
+            'addr'   => 'nullable|string|max:500',
+            'status' => 'required|in:active,inactive',
+        ]);
         $customer->update([
-        'name'   => $request->cname,
-        'phno'   => $request->phno,
-        'addr'   => $request->addr,
-        'status' => $request->status,
+        'name'   => $validated['cname'],
+        'phno'   => $validated['phno'],
+        'addr'   => $validated['addr'] ?? null,
+        'status' => $validated['status'],
     ]);
-        return redirect()->route('customers.index')->with('success', 'Customer updated successfully');;
+        return redirect()->route('customers.index')->with('success', 'Customer updated successfully');
     }
 
     /**
@@ -102,8 +115,11 @@ class CustomerController extends Controller
      */
     public function destroy(Customer $customer)
     {
+        if (\App\Models\SalesInvoice::where('phno', $customer->phno)->exists()) {
+            return redirect()->route('customers.index')->with('error','Cannot delete customer with invoices. Deactivate instead.');
+        }
         $name=$customer->name;
         $customer->delete();
-        return redirect()->route('customers.index')->with('success','$name customer is deleted');
+        return redirect()->route('customers.index')->with('success',"$name customer is deleted");
     }
 }

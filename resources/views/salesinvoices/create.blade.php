@@ -121,9 +121,10 @@
                             <td colspan="2">
                                 <input type="number" id="tray_quantity" name="tray_quantity" class="form-control">
                             </td>
-                            <th colspan="2">Total</th>
+                            <th colspan="2">Total (display only — server recomputes)</th>
                             <td>
-                                <input type="text" id="total_price" name="total_price" class="form-control" readonly>
+                                <input type="text" id="total_price_display" class="form-control" readonly disabled>
+                                <!-- total_price no longer sent; server computes: qty*sale_price + tray_qty*20 -->
                             </td>
                         </tr>
                         <tr>
@@ -224,7 +225,7 @@
 
                 $('#price').val(productTotal);
                 $('#egg_quantity').val(qty * 30);
-                $('#total_price').val(total);
+                $('#total_price_display').val(total);
 
                 // 🔥 AUTO QR GENERATE
                 if ($('#payment_method').val() === 'UPI') {
@@ -235,7 +236,7 @@
             // 🔥 PAYMENT METHOD CHANGE
             $('#payment_method').change(function() {
 
-                let total = parseFloat($('#total_price').val()) || 0;
+                let total = parseFloat($('#total_price_display').val()) || 0;
 
                 if ($(this).val() === 'UPI') {
                     generateQR(total);
